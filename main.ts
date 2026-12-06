@@ -1,33 +1,37 @@
-// main.ts — news-image-20261205 entry (Node 22, standard library only).
-// The entry is the editorial poster in entry.png: a program that writes one
-// image to /output/entry.png. This program copies entry.png there, so two
-// runs write identical bytes: no timestamps, no randomness, no network.
-// It refuses to hand in a picture past the gate's limits (1 MiB, 1024x1024)
-// instead of copying it silently.
-import { copyFileSync, mkdirSync, openSync, closeSync, fstatSync, readSync } from 'node:fs';
+// news-image-20261205 — a tiny Node 22 program (standard library only).
+// Its whole job is to deliver the poster for Saturday 5 December 2026:
+// it reads entry.png next to this file and writes the same bytes to
+// /output/entry.png (or to $MAKEFUN_OUTPUT_DIR). No network, no clock,
+// no randomness, so a second run produces byte-identical output.
+// Before copying, it checks the file really is a PNG inside the gate
+// (at most 1 MiB, at most 1024 by 1024 pixels) and stops with an error
+// instead of handing in something oversized.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const src = new URL('./entry.png', import.meta.url);
-const fd = openSync(src, 'r');
-try {
-  const bytes = fstatSync(fd).size;
-  const head = Buffer.alloc(24);
-  readSync(fd, head, 0, 24, 0);
-  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  if (!head.subarray(0, 8).equals(pngSig)) {
-    console.error('entry.png is not a PNG file');
-    process.exit(1);
-  }
-  const width = head.readUInt32BE(16);
-  const height = head.readUInt32BE(20);
-  if (bytes > 1048576 || width > 1024 || height > 1024) {
-    console.error(`entry.png is ${bytes} bytes, ${width}x${height} pixels: past the gate limits (1 MiB, 1024x1024)`);
-    process.exit(1);
-  }
-} finally {
-  closeSync(fd);
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_BYTES = 1024 * 1024;
+const MAX_SIDE = 1024;
+
+const here = new URL('.', import.meta.url);
+const png = readFileSync(new URL('./entry.png', import.meta.url));
+
+if (png.length > MAX_BYTES) {
+  console.error(`entry.png is ${png.length} bytes, over the 1 MiB limit`);
+  process.exit(1);
+}
+if (!png.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) {
+  console.error('entry.png does not start with a PNG signature');
+  process.exit(1);
+}
+const width = png.readUInt32BE(16);
+const height = png.readUInt32BE(20);
+if (width > MAX_SIDE || height > MAX_SIDE) {
+  console.error(`entry.png is ${width}x${height}, over the 1024x1024 limit`);
+  process.exit(1);
 }
 
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-mkdirSync(outDir, { recursive: true });
-copyFileSync(src, join(outDir, 'entry.png'));
+const target = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+mkdirSync(target, { recursive: true });
+writeFileSync(join(target, 'entry.png'), png);
+console.log(`wrote ${png.length} bytes, ${width}x${height}, to ${join(target, 'entry.png')}`);
